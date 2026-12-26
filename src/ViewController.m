@@ -126,7 +126,7 @@ static NSString *const kKey = @"serverURL";
 - (void)pick {
     UIImagePickerController *p = [[UIImagePickerController alloc] init];
     p.sourceType = UIImagePickerControllerSourceTypePhotoLibrary;
-    p.mediaTypes = @[(__bridge NSString *)kUTTypeImage, (__bridge NSString *)kUTTypeMovie];
+    p.mediaTypes = @[@"public.image", @"public.movie"];
     p.delegate = self;
     p.modalPresentationStyle = UIModalPresentationPopover;
     p.popoverPresentationController.sourceView = self.view;
