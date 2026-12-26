@@ -1,8 +1,6 @@
 #import "ViewController.h"
 
-static NSString *const kDefaultURL = @"https://web.whatsapp.com/";
 static NSString *const kKey = @"serverURL";
-static NSString *const kUA = @"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
 
 @implementation ViewController {
     WKWebView *_web;
@@ -19,11 +17,11 @@ static NSString *const kUA = @"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) A
     [cfg.userContentController addUserScript:[[WKUserScript alloc] initWithSource:js
         injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES]];
     [cfg.userContentController addScriptMessageHandler:self name:@"log"];
+    [cfg.userContentController addScriptMessageHandler:self name:@"server"];
 
     CGRect b = self.view.bounds;
     _web = [[WKWebView alloc] initWithFrame:CGRectMake(0, 20, b.size.width, b.size.height - 20) configuration:cfg];
     _web.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    _web.customUserAgent = kUA;
     _web.navigationDelegate = self;
     [self.view addSubview:_web];
 
@@ -49,15 +47,21 @@ static NSString *const kUA = @"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) A
 
 - (void)load {
     NSString *s = [[NSUserDefaults standardUserDefaults] stringForKey:kKey];
-    NSURL *url = [NSURL URLWithString:s.length ? s : kDefaultURL];
-    if (!url) url = [NSURL URLWithString:kDefaultURL];
+    if (s.length && [s rangeOfString:@"://"].location == NSNotFound) s = [@"http://" stringByAppendingString:s];
+    NSURL *url = s.length ? [NSURL URLWithString:s] : nil;
     _log.hidden = YES;
-    [_web loadRequest:[NSURLRequest requestWithURL:url]];
+    if (url) {
+        [_web loadRequest:[NSURLRequest requestWithURL:url]];
+    } else {
+        NSString *p = [[NSBundle mainBundle] pathForResource:@"home" ofType:@"html"];
+        NSString *h = [NSString stringWithContentsOfFile:p encoding:NSUTF8StringEncoding error:NULL];
+        [_web loadHTMLString:h baseURL:nil];
+    }
 }
 
 - (void)settings {
     UIAlertController *a = [UIAlertController alertControllerWithTitle:@"Dirección"
-        message:@"Vacío = web.whatsapp.com" preferredStyle:UIAlertControllerStyleAlert];
+        message:@"Dirección del puente (vacío = inicio)" preferredStyle:UIAlertControllerStyleAlert];
     [a addTextFieldWithConfigurationHandler:^(UITextField *t) {
         t.text = [[NSUserDefaults standardUserDefaults] stringForKey:kKey];
         t.keyboardType = UIKeyboardTypeURL;
@@ -78,6 +82,11 @@ static NSString *const kUA = @"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) A
 }
 
 - (void)userContentController:(WKUserContentController *)c didReceiveScriptMessage:(WKScriptMessage *)m {
+    if ([m.name isEqualToString:@"server"]) {
+        [[NSUserDefaults standardUserDefaults] setObject:m.body forKey:kKey];
+        [self load];
+        return;
+    }
     [self show:[NSString stringWithFormat:@"JS: %@", m.body]];
 }
 

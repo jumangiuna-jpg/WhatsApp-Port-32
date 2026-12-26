@@ -18,8 +18,8 @@ jobs:
           mkdir -p "$THEOS/toolchain"
           curl -fsSL https://github.com/L1ghtmann/llvm-project/releases/latest/download/iOSToolchain-x86_64.tar.xz | tar -xJ -C "$THEOS/toolchain"
           git clone --depth=1 https://github.com/theos/sdks.git /tmp/sdks
-          cp -R /tmp/sdks/iPhoneOS9.3.sdk "$THEOS/sdks/"
-          SDK="$THEOS/sdks/iPhoneOS9.3.sdk"
+          cp -R /tmp/sdks/iPhoneOS12.4.sdk "$THEOS/sdks/"
+          SDK="$THEOS/sdks/iPhoneOS12.4.sdk"
           rm -rf "$SDK/System/Library/PrivateFrameworks/WebKit.framework"
           find "$SDK" -name '*.tbd' -print0 | xargs -0 sed -i -E 's/archs:( +)\[ armv7, armv7s, arm64, i386, x86_64 \]/archs:\1[ armv7, armv7s, arm64 ]/'
           if ! command -v ldid && [ ! -x "$THEOS/toolchain/linux/iphone/bin/ldid" ]; then

@@ -1,2 +1,5 @@
 .theos/
 packages/
+puente/node_modules/
+puente/auth/
+puente/data.json

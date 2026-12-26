@@ -1,0 +1,1 @@
+{"name":"puente","private":true,"type":"module","scripts":{"start":"node server.js"},"dependencies":{"baileys":"7.2.2","qrcode":"1.5.4"}}
