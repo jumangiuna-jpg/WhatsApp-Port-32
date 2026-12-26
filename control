@@ -1,0 +1,8 @@
+Package: com.port32.whatsapp
+Name: WhatsApp Port 32
+Version: 1.1
+Architecture: iphoneos-arm
+Description: Cliente web para iOS 9
+Maintainer: port32
+Author: port32
+Section: Applications
