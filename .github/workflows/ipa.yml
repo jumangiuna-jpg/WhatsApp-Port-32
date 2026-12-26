@@ -1,0 +1,37 @@
+name: Empaquetar WhatsApp Port 32 IPA
+
+on:
+  workflow_dispatch:
+
+jobs:
+  package:
+    runs-on: macos-15
+
+    steps:
+      - name: Descargar proyecto
+        uses: actions/checkout@v4
+
+      - name: Preparar estructura IPA
+        run: |
+          mkdir -p Payload
+
+      - name: Buscar aplicacion compilada
+        run: |
+          if [ ! -d "build/Build/Products/Release-iphoneos/WhatsAppPort32.app" ]; then
+            echo "No se encontro WhatsAppPort32.app"
+            echo "Primero necesitamos completar la compilacion."
+            exit 1
+          fi
+
+          cp -R build/Build/Products/Release-iphoneos/WhatsAppPort32.app Payload/
+
+      - name: Crear IPA
+        run: |
+          zip -r WhatsApp-Port-32.ipa Payload
+
+      - name: Publicar IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: WhatsApp-Port-32-IPA
+          path: WhatsApp-Port-32.ipa
+          retention-days: 30
