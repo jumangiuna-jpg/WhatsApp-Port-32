@@ -2,3 +2,4 @@ node_modules/
 auth/
 media/
 data.json
+tunel.log

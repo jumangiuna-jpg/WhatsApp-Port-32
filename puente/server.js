@@ -1,4 +1,5 @@
 import http from 'node:http';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -6,6 +7,15 @@ import makeWASocket, { useMultiFileAuthState, DisconnectReason, Browsers, downlo
 import QRCode from 'qrcode';
 
 const run = promisify(execFile);
+const CLAVE = process.env.CLAVE || '';
+if (CLAVE.length < 10) { console.log('La clave debe tener al menos 10 caracteres'); process.exit(1); }
+const hash = v => crypto.createHash('sha256').update(v).digest();
+const rnd = () => crypto.randomBytes(32).toString('hex');
+let sessions = [];
+try { sessions = JSON.parse(fs.readFileSync('auth/sesiones.json')); } catch {}
+const mediaKey = rnd(), tickets = {};
+let fails = 0, lock = 0;
+const page = msg => `<!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body style="font-family:Arial;background:#f4f7f5;text-align:center;padding:60px 20px"><h1 style="color:#075E54">WhatsApp Port 32</h1><p>${msg}</p><form method="post" action="/login"><input name="c" type="password" placeholder="Clave" style="font-size:18px;padding:14px;width:260px"><br><br><button style="font-size:18px;padding:14px 40px;background:#25D366;color:#fff;border:0;border-radius:10px">ENTRAR</button></form>`;
 fs.mkdirSync('media', { recursive: true });
 let db = { chats: {}, msgs: {}, names: {} };
 try { db = JSON.parse(fs.readFileSync('data.json')); } catch {}
@@ -20,6 +30,7 @@ function info(m) {
   if (c.conversation || c.extendedTextMessage) return { text: c.conversation || c.extendedTextMessage.text };
   if (c.imageMessage) return { type: 'image', text: c.imageMessage.caption || '', label: '📷 Foto' };
   if (c.stickerMessage) return { type: 'sticker', text: '', label: 'Sticker' };
+  if (c.ptvMessage) return { type: 'video', text: '', label: '⭕ Video nota' };
   if (c.videoMessage) return { type: 'video', text: c.videoMessage.caption || '', label: '🎥 Video' };
   if (c.audioMessage) return { type: 'audio', text: '', label: '🎤 Audio' };
   if (c.documentMessage) return { type: 'doc', text: c.documentMessage.fileName || 'Documento', label: '📄 Documento' };
@@ -31,27 +42,33 @@ function addName(c) {
   const ids = [c.id, c.lid, c.lidJid, c.phoneNumber, c.pnJid].map(norm).filter(Boolean);
   const lid = ids.find(i => i.endsWith('@lid')), pn = ids.find(i => i.endsWith('@s.whatsapp.net'));
   if (lid && pn) db.pn[lid] = pn;
+  db.saved ||= {};
+  if (c.name && pn) db.saved[pn] = 1;
   const saved = c.name || c.subject, other = c.notify || c.verifiedName;
   ids.forEach(i => { if (saved) db.names[i] = saved; else if (other) db.names[i] ||= other; });
 }
-async function nameOf(id) {
+const nameOf = async id => (await rawName(id)).normalize('NFKC');
+const modes = {}, presence = {};
+let away;
+async function rawName(id) {
   let pn = db.pn[id];
   if (!pn && id.endsWith('@lid')) pn = norm(await sock?.signalRepository?.lidMapping?.getPNForLID(id).catch(() => null));
   return db.names[pn] || db.names[id] || (pn || id.endsWith('@s.whatsapp.net') ? '+' + (pn || id).split('@')[0] : 'Sin nombre');
 }
 function addMsg(m, live) {
   const id = m?.key?.remoteJid, i = info(m?.message);
-  if (!id || id === 'status@broadcast' || !i) return;
+  if (!id || !i) return;
   if (m.key.remoteJidAlt) addName({ id, phoneNumber: m.key.remoteJidAlt });
   const list = db.msgs[id] ||= [];
   const raw = i.type ? Buffer.from(proto.WebMessageInfo.encode(m).finish()).toString('base64') : undefined;
   const old = list.find(x => x.id === m.key.id);
   if (old) { if (raw && !old.raw) Object.assign(old, { raw, type: i.type, text: i.text }); return; }
   const me = !!m.key.fromMe, t = Number(m.messageTimestamp) || 0;
-  list.push({ id: m.key.id, me, t, text: i.text, type: i.type, raw, who: !me && id.endsWith('@g.us') ? m.pushName || '' : '' });
+  list.push({ id: m.key.id, me, t, text: i.text, type: i.type, label: i.label === '⭕ Video nota' ? i.label : undefined, raw, who: !me && (id.endsWith('@g.us') || id === 'status@broadcast') ? m.pushName || '' : '', from: norm(m.key.participantAlt || m.key.participant) });
   list.sort((a, b) => a.t - b.t);
   if (list.length > 100) list.shift();
   if (!me && m.pushName && !id.endsWith('@g.us')) db.names[id] ||= m.pushName;
+  if (id === 'status@broadcast') return;
   const c = chat(id);
   if (t >= c.t) { c.t = t; c.last = i.type ? i.label : i.text; }
   if (live && !me) c.unread++;
@@ -70,7 +87,7 @@ async function start() {
         .catch(e => console.log('Error al pedir codigo:', e.message));
     }
     if (u.connection === 'open') { status = 'open'; qr = null; console.log('WhatsApp conectado');
-      sock.groupFetchAllParticipating().then(g => { Object.values(g).forEach(addName); persist(); }).catch(() => {}); }
+      sock.groupFetchAllParticipating().then(g => { Object.values(g).forEach(x => { addName(x); chat(x.id); db.msgs[x.id] ||= []; }); persist(); }).catch(() => {}); }
     if (u.connection === 'close') {
       status = 'connecting';
       const code = u.lastDisconnect?.error?.output?.statusCode;
@@ -89,9 +106,17 @@ async function start() {
   sock.ev.on('groups.upsert', l => { l.forEach(addName); persist(); });
   for (const e of ['contacts.update', 'chats.upsert', 'chats.update', 'groups.update']) sock.ev.on(e, l => { l.forEach(addName); persist(); });
   sock.ev.on('lid-mapping.update', x => { addName({ lid: x.lid, phoneNumber: x.pn }); persist(); });
+  sock.ev.on('call', calls => {
+    for (const k of calls) if (k.status === 'offer') addMsg({ key: { remoteJid: k.chatId, id: 'call' + k.id, fromMe: false }, messageTimestamp: Math.floor(Date.now() / 1000),
+      message: { conversation: (k.isVideo ? '📹 Videollamada' : '📞 Llamada') + ' entrante: contéstala en tu teléfono' } }, true);
+    persist();
+  });
+  sock.ev.on('presence.update', ({ id, presences }) => { const p = Object.values(presences)[0]; if (p) presence[id] = p; });
   sock.ev.on('messages.upsert', ({ messages, type }) => { messages.forEach(m => addMsg(m, type === 'notify')); persist(); });
 }
 
+const audience = () => Object.keys(db.saved || {});
+const statusOpts = id => id === 'status@broadcast' ? { statusJidList: [...audience(), norm(sock.user.id)], broadcast: true } : undefined;
 const EXT = { image: ['jpg', 'image/jpeg'], sticker: ['webp', 'image/webp'], video: ['mp4', 'video/mp4'], audio: ['m4a', 'audio/mp4'], doc: ['bin', 'application/octet-stream'] };
 async function mediaFile(chatId, msgId, thumb) {
   const x = db.msgs[chatId]?.find(v => v.id === msgId);
@@ -141,6 +166,32 @@ http.createServer(async (req, res) => {
   const q = k => url.searchParams.get(k);
   const json = (o, code = 200) => { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(o)); };
   try {
+    const local = /127\.0\.0\.1|::1$/.test(req.socket.remoteAddress);
+    const ip = (local && req.headers['cf-connecting-ip']) || req.socket.remoteAddress;
+    const html = (t, code = 200) => { res.writeHead(code, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(t); };
+    const logged = (req.headers.cookie || '').split(/;\s*/).some(c => c.startsWith('s=') && sessions.includes(c.slice(2)));
+    if (url.pathname === '/login' && req.method === 'POST') {
+      // Freno contra quien intente adivinar la clave
+      if (Date.now() < lock) return html(page('Demasiados intentos. Espera 10 minutos.'), 429);
+      const c = new URLSearchParams(String(await body(req, 2000))).get('c') || '';
+      if (!crypto.timingSafeEqual(hash(c), hash(CLAVE))) {
+        if (++fails >= 5) { lock = Date.now() + 600000; fails = 0; }
+        return html(page('Clave incorrecta'), 401);
+      }
+      fails = 0;
+      const s = rnd();
+      sessions = [...sessions.slice(-4), s];
+      fs.mkdirSync('auth', { recursive: true });
+      fs.writeFileSync('auth/sesiones.json', JSON.stringify(sessions));
+      const secure = req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
+      res.writeHead(303, { Location: '/', 'Set-Cookie': `s=${s}; Path=/; HttpOnly; Max-Age=2592000${secure}` });
+      return res.end();
+    }
+    // La app sube fotos sin cookie: se permite 5 minutos a quien la pidió con sesión
+    const t = tickets[ip + q('id')];
+    const allowed = logged || (url.pathname === '/media' && q('k') === mediaKey) || (url.pathname === '/api/upload' && t > Date.now());
+    if (!allowed) return url.pathname === '/' ? html(page('Escribe tu clave')) : json({}, 401);
+    if (url.pathname === '/api/ticket') { tickets[ip + q('id')] = Date.now() + 300000; return json({}); }
     if (url.pathname === '/') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
       return res.end(fs.readFileSync('public/index.html'));
@@ -155,24 +206,72 @@ http.createServer(async (req, res) => {
       }
       return serve(req, res, file, 'image/jpeg');
     }
+    if (url.pathname === '/bg') return serve(req, res, 'media/bg_' + q('id').replace(/\W/g, '') + '.jpg', 'image/jpeg');
+    if (url.pathname === '/stk') return serve(req, res, 'media/' + q('f').replace(/\W/g, '') + '.png', 'image/png');
     // La cabecera impide que otras webs envíen mensajes a escondidas
     if (req.headers['x-key'] === undefined) return json({}, 401);
-    if (url.pathname === '/api/state') return json({ status, qr });
-    if (url.pathname === '/api/chats') return json(await Promise.all(Object.values(db.chats).filter(c => db.msgs[c.id]).sort((a, b) => b.t - a.t).slice(0, 60)
+    if (url.pathname === '/api/state') return json({ status, qr, k: mediaKey, n: audience().length, me: sock?.user?.name || '', num: sock?.user?.id?.split(/[:@]/)[0] || '' });
+    if (url.pathname === '/api/chats') return json(await Promise.all(Object.values(db.chats).filter(c => db.msgs[c.id] && c.id !== 'status@broadcast').sort((a, b) => b.t - a.t).slice(0, 200)
       .map(async c => ({ ...c, name: await nameOf(c.id) }))));
+    if (url.pathname === '/api/status') {
+      const who = {};
+      for (const m of db.msgs['status@broadcast'] || []) if (m.t > Date.now() / 1000 - 86400) {
+        const k = m.me ? 'me' : m.from || '?';
+        who[k] = { from: k, t: m.t, n: (who[k]?.n || 0) + 1 };
+      }
+      return json(await Promise.all(Object.values(who).sort((a, b) => b.t - a.t).map(async x => ({ ...x, name: x.from === 'me' ? 'Mi estado' : await nameOf(x.from) }))));
+    }
+    if (url.pathname === '/api/mode') { modes[q('id')] = { m: q('m'), until: Date.now() + 300000 }; return json({}); }
+    if (url.pathname === '/api/presence') {
+      const id = q('id');
+      await sock.sendPresenceUpdate('available');
+      await sock.presenceSubscribe(id);
+      clearTimeout(away);
+      away = setTimeout(() => sock.sendPresenceUpdate('unavailable').catch(() => {}), 20000);
+      return json(presence[id] || {});
+    }
+    if (url.pathname === '/api/stickers') return json(fs.readdirSync('media').filter(f => f.endsWith('.webp') && fs.existsSync('media/' + f.replace('.webp', '.png'))).map(f => f.slice(0, -5)).slice(-40));
+    if (url.pathname === '/api/sticker' && req.method === 'POST') {
+      const { id, f } = JSON.parse(await body(req, 500));
+      addMsg(await sock.sendMessage(id, { sticker: fs.readFileSync('media/' + f.replace(/\W/g, '') + '.webp') }));
+      persist(); return json({});
+    }
     if (url.pathname === '/api/messages') {
       const id = q('id');
       if (db.chats[id]) db.chats[id].unread = 0;
-      return json((db.msgs[id] || []).slice(-40).map(({ raw, ...m }) => ({ ...m, file: !!raw })));
+      const list = (db.msgs[id] || []).filter(m => id !== 'status@broadcast' || (m.t > Date.now() / 1000 - 86400 && (m.me ? 'me' : m.from || '?') === q('from'))).slice(-40);
+      return json(await Promise.all(list.map(async ({ raw, from, ...m }) => ({ ...m, file: !!raw,
+        who: id === 'status@broadcast' && !m.me && from ? await nameOf(from) : m.who }))));
     }
     if (url.pathname === '/api/send' && req.method === 'POST') {
       const { id, text } = JSON.parse(await body(req, 20000));
-      addMsg(await sock.sendMessage(id, { text }));
+      if (id === 'status@broadcast' && !audience().length) return json({}, 400);
+      addMsg(await sock.sendMessage(id, { text }, statusOpts(id) && { ...statusOpts(id), backgroundColor: '#075E54', font: 1 }));
       persist(); return json({ ok: true });
     }
     if (url.pathname === '/api/upload' && req.method === 'POST') {
       let buf = await body(req, 40e6), content;
-      if (q('type') === 'video') {
+      const mode = modes[q('id')]?.until > Date.now() ? modes[q('id')].m : '';
+      delete modes[q('id')];
+      if (mode) {
+        const tmp = 'media/up' + Date.now();
+        fs.writeFileSync(tmp, buf);
+        if (mode === 'fondo') {
+          await run('ffmpeg', ['-y', '-i', tmp, '-vf', "scale='min(1024,iw)':-2", '-frames:v', '1', 'media/bg_' + q('id').replace(/\W/g, '') + '.jpg']);
+          fs.rmSync(tmp); return json({ ok: true });
+        }
+        if (mode === 'sticker') {
+          const out = 'media/s' + Date.now();
+          await run('ffmpeg', ['-y', '-i', tmp, '-vf', 'scale=512:512:force_original_aspect_ratio=decrease,format=rgba,pad=512:512:-1:-1:color=0x00000000', '-frames:v', '1', out + '.webp']);
+          await run('ffmpeg', ['-y', '-i', tmp, '-vf', 'scale=160:-2', '-frames:v', '1', out + '.png']);
+          content = { sticker: fs.readFileSync(out + '.webp') };
+        } else {
+          await run('ffmpeg', ['-y', '-i', tmp, '-t', '60', '-vf', "crop='min(iw,ih)':'min(iw,ih)',scale=480:480", '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', tmp + '.mp4']);
+          content = { video: fs.readFileSync(tmp + '.mp4'), ptv: true };
+          fs.rmSync(tmp + '.mp4');
+        }
+        fs.rmSync(tmp);
+      } else if (q('type') === 'video') {
         const tmp = 'media/up' + Date.now();
         fs.writeFileSync(tmp, buf);
         await run('ffmpeg', ['-y', '-i', tmp, '-c', 'copy', '-movflags', '+faststart', tmp + '.mp4']);
@@ -185,8 +284,19 @@ http.createServer(async (req, res) => {
         content = { audio: fs.readFileSync(tmp + '.ogg'), ptt: true, mimetype: 'audio/ogg; codecs=opus' };
         fs.rmSync(tmp); fs.rmSync(tmp + '.ogg');
       } else content = { image: buf };
-      addMsg(await sock.sendMessage(q('id'), content));
+      if (q('id') === 'status@broadcast' && !audience().length) return json({}, 400);
+      addMsg(await sock.sendMessage(q('id'), content, statusOpts(q('id'))));
       persist(); return json({ ok: true });
+    }
+    if (url.pathname === '/api/profile' && req.method === 'POST') {
+      const p = JSON.parse(await body(req, 2000));
+      if (p.name) await sock.updateProfileName(p.name);
+      if (p.about) await sock.updateProfileStatus(p.about);
+      return json({});
+    }
+    if (url.pathname === '/api/logout') {
+      sessions = []; fs.writeFileSync('auth/sesiones.json', '[]');
+      return json({});
     }
     json({}, 404);
   } catch (e) { console.log('Error:', e.message); if (!res.headersSent) json({}, 500); }
