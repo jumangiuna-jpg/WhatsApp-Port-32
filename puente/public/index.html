@@ -57,7 +57,7 @@ api('stickers',null,function(l){l.forEach(function(f){var i=el('','',m,'img');i.
 function wall(){var m=$('menu');m.innerHTML='';m.style.display='block';['#ece5dd','#cfe8ff','#ffe3ec','#d9f2d9','#222e35'].forEach(function(c){var b=btn(' ',m,function(){localStorage.setItem('bg'+cur,c);bg();m.style.display='none'});b.style.background=c});
 btn('Elegir foto',m,function(){var id=cur;localStorage.setItem('bg'+id,'url(/bg?id='+E(id)+'&v='+Date.now()+')');pick('fondo');setTimeout(bg,15000);setTimeout(bg,30000)})}
 function settings(){var s=el('set','',$('msgs'));el('',info.me+'  +'+info.num,s);[['nombre','name'],['info','about']].forEach(function(a){var i=el('','',s,'input');i.placeholder=a[0];btn('Guardar '+a[0],s,function(){var o={};o[a[1]]=i.value.trim();if(o[a[1]])api('profile',o,function(){say('Guardado')})})});
-btn('Modo oscuro',s,function(){var d=document.body.className?'':'dark';document.body.className=d;localStorage.setItem('dark',d)});btn('Cerrar sesión en el iPad',s,function(){api('logout',null,function(){location.reload()})})}
+btn('Modo oscuro',s,function(){var d=document.body.className?'':'dark';document.body.className=d;localStorage.setItem('dark',d)});btn('Desvincular este iPad',s,function(){api('logout',null,function(){location.reload()})})}
 $('clip').onclick=menu;
 $('mic').onclick=function(){if(!nativo){say('Solo en la app');return}if(!sure())return;var id=cur;api('ticket?id='+E(id),null,function(){nativo.postMessage({a:'mic',id:id})})};
 $('go').onclick=function(){var v=$('t').value.trim();if(!v||!cur||!sure())return;$('t').value='';api('send',{id:cur,text:v},load)};
@@ -65,7 +65,7 @@ $('f').onchange=function(){var f=this.files[0],id=cur;if(!f||!id)return;say('Env
 [0,1,2,3].forEach(function(i){$('tabs').children[i].onclick=function(){tab(i)}});
 if(localStorage.getItem('dark'))document.body.className='dark';
 var first=true,k=0;
-function tick(){api('state',null,function(s){mk=s.k;info=s;var on=s.status=='open';$('app').style.display=on?'block':'none';$('start').style.display=on?'none':'block';if(!on){$('st').textContent=s.qr?'WhatsApp > Dispositivos vinculados':'Conectando…';$('qr').style.display=s.qr?'block':'none';if(s.qr)$('qr').src=s.qr;return}
+function tick(){api('state',null,function(s){mk=s.k;info=s;var on=s.status=='open';$('app').style.display=on?'block':'none';$('start').style.display=on?'none':'block';if(!on){$('st').textContent=s.code?'WhatsApp > Dispositivos vinculados > Vincular con número: '+s.code:s.qr?'WhatsApp > Dispositivos vinculados':'Conectando…';$('qr').style.display=s.qr&&!s.code?'block':'none';if(s.qr)$('qr').src=s.qr;return}
 if(first){first=false;tab(0);return}list();load();if(++k%3==0)pres()})}
 tick();setInterval(tick,3000);
 </script></body></html>

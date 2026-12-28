@@ -26,6 +26,11 @@ jobs:
             sudo curl -fsSL -o /usr/local/bin/ldid https://github.com/ProcursusTeam/ldid/releases/latest/download/ldid_linux_x86_64
             sudo chmod +x /usr/local/bin/ldid
           fi
+      - name: Clave de la app
+        env:
+          K: ${{ secrets.CLAVE_APP }}
+        run: |
+          printf '#define APP_KEY @"%s"\n' "$K" > src/Key.h
       - name: Compilar
         run: make package FINALPACKAGE=1 PACKAGE_FORMAT=ipa messages=yes
       - uses: actions/upload-artifact@v4

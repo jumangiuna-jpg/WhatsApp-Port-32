@@ -1,11 +1,12 @@
 #import "ViewController.h"
+#import "Key.h"
 #import <AVFoundation/AVFoundation.h>
 #import <MobileCoreServices/MobileCoreServices.h>
 
 @interface ViewController () <UIImagePickerControllerDelegate, UINavigationControllerDelegate>
 @end
 
-static NSString *const kKey = @"serverURL";
+static NSString *const kURL = @"https://throbbing-frog-6189.brenesomar2.workers.dev/";
 
 @implementation ViewController {
     WKWebView *_web;
@@ -31,6 +32,7 @@ static NSString *const kKey = @"serverURL";
     _web = [[WKWebView alloc] initWithFrame:CGRectMake(0, 20, b.size.width, b.size.height - 20) configuration:cfg];
     _web.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     _web.navigationDelegate = self;
+    _web.customUserAgent = [@"Mozilla/5.0 (iPad; CPU OS 9_3_5 like Mac OS X) AppleWebKit/601.1.46 (KHTML, like Gecko) Mobile/13G36 Port32:" stringByAppendingString:APP_KEY];
     [self.view addSubview:_web];
 
     _log = [[UILabel alloc] initWithFrame:CGRectMake(0, b.size.height - 60, b.size.width, 60)];
@@ -42,46 +44,12 @@ static NSString *const kKey = @"serverURL";
     _log.hidden = YES;
     [self.view addSubview:_log];
 
-    UIButton *btn = [UIButton buttonWithType:UIButtonTypeSystem];
-    btn.frame = CGRectMake(b.size.width - 50, 20, 44, 44);
-    btn.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
-    [btn setTitle:@"⚙︎" forState:UIControlStateNormal];
-    btn.titleLabel.font = [UIFont systemFontOfSize:28];
-    [btn addTarget:self action:@selector(settings) forControlEvents:UIControlEventTouchUpInside];
-    [self.view addSubview:btn];
-
     [self load];
 }
 
 - (void)load {
-    NSString *s = [[NSUserDefaults standardUserDefaults] stringForKey:kKey];
-    if (s.length && [s rangeOfString:@"://"].location == NSNotFound) s = [@"http://" stringByAppendingString:s];
-    NSURL *url = s.length ? [NSURL URLWithString:s] : nil;
     _log.hidden = YES;
-    if (url) {
-        [_web loadRequest:[NSURLRequest requestWithURL:url]];
-    } else {
-        NSString *p = [[NSBundle mainBundle] pathForResource:@"home" ofType:@"html"];
-        NSString *h = [NSString stringWithContentsOfFile:p encoding:NSUTF8StringEncoding error:NULL];
-        [_web loadHTMLString:h baseURL:nil];
-    }
-}
-
-- (void)settings {
-    UIAlertController *a = [UIAlertController alertControllerWithTitle:@"Dirección"
-        message:@"Dirección del puente (vacío = inicio)" preferredStyle:UIAlertControllerStyleAlert];
-    [a addTextFieldWithConfigurationHandler:^(UITextField *t) {
-        t.text = [[NSUserDefaults standardUserDefaults] stringForKey:kKey];
-        t.keyboardType = UIKeyboardTypeURL;
-    }];
-    __weak UIAlertController *wa = a;
-    __weak ViewController *me = self;
-    [a addAction:[UIAlertAction actionWithTitle:@"Cargar" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
-        [[NSUserDefaults standardUserDefaults] setObject:wa.textFields.firstObject.text forKey:kKey];
-        [me load];
-    }]];
-    [a addAction:[UIAlertAction actionWithTitle:@"Cancelar" style:UIAlertActionStyleCancel handler:nil]];
-    [self presentViewController:a animated:YES completion:nil];
+    [_web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:kURL]]];
 }
 
 - (void)show:(NSString *)text {
@@ -93,11 +61,6 @@ static NSString *const kKey = @"serverURL";
     if ([m.name isEqualToString:@"media"]) {
         _chat = m.body[@"id"];
         if ([m.body[@"a"] isEqualToString:@"mic"]) [self mic]; else [self pick];
-        return;
-    }
-    if ([m.name isEqualToString:@"server"]) {
-        [[NSUserDefaults standardUserDefaults] setObject:m.body forKey:kKey];
-        [self load];
         return;
     }
     [self show:[NSString stringWithFormat:@"JS: %@", m.body]];
@@ -182,7 +145,8 @@ static NSString *const kKey = @"serverURL";
 }
 
 - (void)webView:(WKWebView *)w didFailProvisionalNavigation:(WKNavigation *)n withError:(NSError *)e {
-    [self show:e.localizedDescription];
+    [self show:@"Sin conexión. Reintentando..."];
+    [self performSelector:@selector(load) withObject:nil afterDelay:8];
 }
 
 - (void)webViewWebContentProcessDidTerminate:(WKWebView *)w {

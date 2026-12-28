@@ -13,7 +13,8 @@ const hash = v => crypto.createHash('sha256').update(v).digest();
 const rnd = () => crypto.randomBytes(32).toString('hex');
 let sessions = [];
 try { sessions = JSON.parse(fs.readFileSync('auth/sesiones.json')); } catch {}
-const mediaKey = rnd(), tickets = {};
+const mediaKey = process.env.MEDIAKEY || rnd(), tickets = {};
+let code = '';
 let fails = 0, lock = 0;
 const page = msg => `<!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body style="font-family:Arial;background:#f4f7f5;text-align:center;padding:60px 20px"><h1 style="color:#075E54">WhatsApp Port 32</h1><p>${msg}</p><form method="post" action="/login"><input name="c" type="password" placeholder="Clave" style="font-size:18px;padding:14px;width:260px"><br><br><button style="font-size:18px;padding:14px 40px;background:#25D366;color:#fff;border:0;border-radius:10px">ENTRAR</button></form>`;
 fs.mkdirSync('media', { recursive: true });
@@ -83,10 +84,17 @@ async function start() {
     if (u.qr && process.env.NUMERO && !sock.pedido) {
       sock.pedido = true;
       sock.requestPairingCode(process.env.NUMERO)
-        .then(c => console.log('\n>>> CODIGO: ' + c + ' <<<\n'))
+        .then(c => (code = c) && console.log('\n>>> CODIGO: ' + c + ' <<<\n'))
         .catch(e => console.log('Error al pedir codigo:', e.message));
     }
     if (u.connection === 'open') { status = 'open'; qr = null; console.log('WhatsApp conectado');
+      if (process.env.INTERNO) {
+        // Un mismo número no puede estar en dos iPad
+        const n = sock.user.id.split(/[:@]/)[0], mine = process.cwd().split('/').pop();
+        const used = fs.readdirSync('..').some(d => { try { return d !== mine && fs.readFileSync('../' + d + '/numero.txt', 'utf8') === n; } catch { return false; } });
+        if (used) { db = { chats: {}, msgs: {}, names: {}, pn: {} }; persist(); return sock.logout(); }
+        fs.writeFileSync('numero.txt', n);
+      }
       sock.groupFetchAllParticipating().then(g => { Object.values(g).forEach(x => { addName(x); chat(x.id); db.msgs[x.id] ||= []; }); persist(); }).catch(() => {}); }
     if (u.connection === 'close') {
       status = 'connecting';
@@ -169,7 +177,7 @@ http.createServer(async (req, res) => {
     const local = /127\.0\.0\.1|::1$/.test(req.socket.remoteAddress);
     const ip = (local && req.headers['cf-connecting-ip']) || req.socket.remoteAddress;
     const html = (t, code = 200) => { res.writeHead(code, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(t); };
-    const logged = (req.headers.cookie || '').split(/;\s*/).some(c => c.startsWith('s=') && sessions.includes(c.slice(2)));
+    const logged = (!!process.env.INTERNO && req.headers['x-interno'] === process.env.INTERNO) || (req.headers.cookie || '').split(/;\s*/).some(c => c.startsWith('s=') && sessions.includes(c.slice(2)));
     if (url.pathname === '/login' && req.method === 'POST') {
       // Freno contra quien intente adivinar la clave
       if (Date.now() < lock) return html(page('Demasiados intentos. Espera 10 minutos.'), 429);
@@ -194,7 +202,7 @@ http.createServer(async (req, res) => {
     if (url.pathname === '/api/ticket') { tickets[ip + q('id')] = Date.now() + 300000; return json({}); }
     if (url.pathname === '/') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-      return res.end(fs.readFileSync('public/index.html'));
+      return res.end(fs.readFileSync(new URL('public/index.html', import.meta.url)));
     }
     if (url.pathname === '/media') return serve(req, res, ...await mediaFile(q('c'), q('m'), q('t')));
     if (url.pathname === '/avatar') {
@@ -210,7 +218,7 @@ http.createServer(async (req, res) => {
     if (url.pathname === '/stk') return serve(req, res, 'media/' + q('f').replace(/\W/g, '') + '.png', 'image/png');
     // La cabecera impide que otras webs envíen mensajes a escondidas
     if (req.headers['x-key'] === undefined) return json({}, 401);
-    if (url.pathname === '/api/state') return json({ status, qr, k: mediaKey, n: audience().length, me: sock?.user?.name || '', num: sock?.user?.id?.split(/[:@]/)[0] || '' });
+    if (url.pathname === '/api/state') return json({ status, qr, code, k: mediaKey, n: audience().length, me: sock?.user?.name || '', num: sock?.user?.id?.split(/[:@]/)[0] || '' });
     if (url.pathname === '/api/chats') return json(await Promise.all(Object.values(db.chats).filter(c => db.msgs[c.id] && c.id !== 'status@broadcast').sort((a, b) => b.t - a.t).slice(0, 200)
       .map(async c => ({ ...c, name: await nameOf(c.id) }))));
     if (url.pathname === '/api/status') {
@@ -300,5 +308,5 @@ http.createServer(async (req, res) => {
     }
     json({}, 404);
   } catch (e) { console.log('Error:', e.message); if (!res.headersSent) json({}, 500); }
-}).listen(3000, '0.0.0.0', () => console.log('Puente en el puerto 3000'));
+}).listen(Number(process.env.PORT) || 3000, process.env.HOST || '0.0.0.0', () => console.log('Puente en el puerto 3000'));
 start();
