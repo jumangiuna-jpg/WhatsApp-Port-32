@@ -244,6 +244,28 @@ http.createServer(async (req, res) => {
       addMsg(await sock.sendMessage(id, { sticker: fs.readFileSync('media/' + f.replace(/\W/g, '') + '.webp') }));
       persist(); return json({});
     }
+    if (url.pathname === '/api/calls') {
+      const l = [];
+      for (const [id, m] of Object.entries(db.msgs)) for (const x of m) if (x.id.startsWith('call')) l.push({ id, t: x.t, text: x.text.split(' entrante')[0], name: await nameOf(id) });
+      return json(l.sort((a, b) => b.t - a.t).slice(0, 40));
+    }
+    if (url.pathname === '/api/privacy') {
+      if (req.method === 'POST') {
+        const { k, v } = JSON.parse(await body(req, 500));
+        const fn = { last: 'updateLastSeenPrivacy', online: 'updateOnlinePrivacy', profile: 'updateProfilePicturePrivacy', status: 'updateStatusPrivacy', readreceipts: 'updateReadReceiptsPrivacy', groupadd: 'updateGroupsAddPrivacy' }[k];
+        if (k === 'timer') await sock.updateDefaultDisappearingMode(Number(v)); else if (fn) await sock[fn](v);
+        return json({});
+      }
+      return json(await sock.fetchPrivacySettings(true));
+    }
+    if (url.pathname === '/api/block' && req.method === 'POST') {
+      const { id, on } = JSON.parse(await body(req, 500));
+      await sock.updateBlockStatus(id, on ? 'block' : 'unblock'); return json({});
+    }
+    if (url.pathname === '/api/storage') {
+      if (req.method === 'POST') { for (const f of fs.readdirSync('media')) fs.rmSync('media/' + f, { force: true }); }
+      return json({ mb: (fs.readdirSync('media').reduce((n, f) => n + fs.statSync('media/' + f).size, 0) / 1048576).toFixed(1) });
+    }
     if (url.pathname === '/api/messages') {
       const id = q('id');
       if (db.chats[id]) db.chats[id].unread = 0;

@@ -1,0 +1,14 @@
+plugins { id 'com.android.application' version '8.7.3' }
+android {
+    namespace 'com.port32.wa'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'com.port32.wa'
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+        buildConfigField 'String', 'APP_KEY', "\"${System.getenv('CLAVE_APP')}\""
+    }
+    buildFeatures { buildConfig true }
+}
