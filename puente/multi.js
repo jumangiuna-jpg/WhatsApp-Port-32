@@ -51,10 +51,9 @@ http.createServer((req, res) => {
       if (!port) return note(res, 'Ya hay 5 dispositivos');
       devices[id] = { port }; persist(); start(id);
     }
-    res.writeHead(303, { Location: '/', 'Set-Cookie': `m=${d}; Path=/; HttpOnly; Max-Age=2592000` });
-    return res.end();
   }
-  const m = /(?:^|;\s*)m=([a-f0-9]{32})/.exec(req.headers.cookie || '')?.[1];
+  const c = /(?:^|;\s*)m=([a-f0-9]{32})/.exec(req.headers.cookie || '')?.[1];
+  const m = [d, req.headers['x-dev'], c].find(v => /^[a-f0-9]{32}$/.test(v || ''));
   let id = m && devices[sha(m)] ? sha(m) : null;
   if (id && url.pathname === '/api/logout') { remove(id); res.writeHead(200); return res.end('{}'); }
   if (id && url.pathname === '/api/ticket') tickets[ip + url.searchParams.get('id')] = { id, until: Date.now() + 300000 };

@@ -144,9 +144,16 @@ static NSString *const kURL = @"https://throbbing-frog-6189.brenesomar2.workers.
     handler(ok ? WKNavigationActionPolicyAllow : WKNavigationActionPolicyCancel);
 }
 
+- (void)webView:(WKWebView *)w didFinishNavigation:(WKNavigation *)n {
+    _log.hidden = YES;
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(load) object:nil];
+}
+
 - (void)webView:(WKWebView *)w didFailProvisionalNavigation:(WKNavigation *)n withError:(NSError *)e {
-    [self show:@"Sin conexión. Reintentando..."];
-    [self performSelector:@selector(load) withObject:nil afterDelay:8];
+    if (e.code == NSURLErrorCancelled) return;
+    [self show:[NSString stringWithFormat:@"Error %ld: %@", (long)e.code, e.localizedDescription]];
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(load) object:nil];
+    [self performSelector:@selector(load) withObject:nil afterDelay:20];
 }
 
 - (void)webViewWebContentProcessDidTerminate:(WKWebView *)w {
