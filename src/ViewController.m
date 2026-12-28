@@ -151,7 +151,7 @@ static NSString *const kURL = @"https://throbbing-frog-6189.brenesomar2.workers.
 
 - (void)webView:(WKWebView *)w didFailProvisionalNavigation:(WKNavigation *)n withError:(NSError *)e {
     if (e.code == NSURLErrorCancelled) return;
-    [self show:[NSString stringWithFormat:@"Error %ld: %@", (long)e.code, e.localizedDescription]];
+    [self show:[NSString stringWithFormat:@"Error %ld en %@", (long)e.code, [e.userInfo[NSURLErrorFailingURLErrorKey] host]]];
     [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(load) object:nil];
     [self performSelector:@selector(load) withObject:nil afterDelay:20];
 }
